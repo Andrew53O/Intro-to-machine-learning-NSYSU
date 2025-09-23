@@ -31,7 +31,7 @@ def line_plot(arr):
     plt.plot(index, arr, 'ro-')  # 依序填入資料
     
 WINDOW_WIDTH = 5
-df =read_data(["./Q2Data/202501_cht.ods","./Q2Data/202502_cht.ods","./Q2Data/202503_cht.ods"], "出站資料")
+df =read_data(["Q2Data/202501_cht.ods","Q2Data/202502_cht.ods","Q2Data/202503_cht.ods"], "出站資料")
 df = df.drop("　　　　車站日期", axis=1)
 arr = df["松山機場"].to_numpy()
 
