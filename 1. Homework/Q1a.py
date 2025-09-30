@@ -5,7 +5,7 @@ import matplotlib.dates as mdates
 
 FILE = "Q1aData/202501_cht.ods"                 # Path to the excel file
 SHEET_NAME = "進站資料"                         # Sheet name to be read
-STATIONS = ["南京復興", "中山", "西門"]      # Stations to be selected
+STATIONS = ["南京復興", "中山", "淡水", "西門"]      # Stations to be selected
 df = pd.read_excel(FILE, engine = "odf", sheet_name = SHEET_NAME)
 
 df.columns = df.columns.str.strip()             # Remove leading/trailing spaces in column names
@@ -28,7 +28,7 @@ for col in df_sub.columns:
     plt.plot(df_sub.index, df_sub[col], label = col)
 
 plt.rcParams['font.sans-serif'] = ['Microsoft JhengHei']  # Set Chinese font
-plt.title("捷運各站進站人數 (三站) ")
+plt.title("捷運各站進站人數 (四站) ")
 plt.xlabel("日期")
 plt.ylabel("進站人數")
 plt.legend()
