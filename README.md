@@ -5,10 +5,10 @@
 https://english.metro.taipei/cp.aspx?n=C702FF0562802D53
 
 ## Q1a
-Answer: (1) The passenger flow at Ximen Station is consistently higher than that of the other three stations at any time.
-        (2) The passenger flow at Nanjing Fuxing, Zhongshan, and Ximen Stations fluctuates more significantly and shows a cyclical pattern with a period of about seven days, while the passenger flow at Tamsui Station fluctuates less and does not exhibit an obvious periodic pattern.
-        (3) The passenger flow at Nanjing Fuxing Station is higher on weekdays than on weekends, whereas at Zhongshan and Ximen Stations, it is higher on weekends than on weekdays.
-        (4) The passenger flow at all four stations dropped to its lowest point on January 28, which is presumed to be related to Lunar New Year’s Eve.
+Answer: (1) The passenger flow at Ximen Station is consistently higher than that of the other three stations at any time.  
+        (2) The passenger flow at Nanjing Fuxing, Zhongshan, and Ximen Stations fluctuates more significantly and shows a cyclical pattern with a period of about seven days, while the passenger flow at Tamsui Station fluctuates less and does not exhibit an obvious periodic pattern.  
+        (3) The passenger flow at Nanjing Fuxing Station is higher on weekdays than on weekends, whereas at Zhongshan and Ximen Stations, it is higher on weekends than on weekdays.  
+        (4) The passenger flow at all four stations dropped to its lowest point on January 28, which is presumed to be related to Lunar New Year’s Eve.  
 ## Q1c
 
 Answer: there are one potential outliner at data point (80000, 37000)
