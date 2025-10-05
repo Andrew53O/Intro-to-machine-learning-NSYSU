@@ -32,7 +32,7 @@ def line_plot(arr):
     index = range(len(arr))
     plt.plot(index, arr, 'ro-')  # 依序填入資料
     
-WINDOW_WIDTH = 5
+WINDOW_SIZE = 5
 paths = ["Q2Data\\202501_cht.ods","Q2Data\\202502_cht.ods","Q2Data\\202503_cht.ods"]
 #print(os.path.exists('.\\Q2Data'))
 df =read_data(paths, "出站資料")
