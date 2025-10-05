@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import os
 """
 function takes filenames of excel files, and the name of targeted sheet, read excel file and return concatnated data in type:pd.DataFrame 
 args:
@@ -12,7 +13,8 @@ return:
 def read_data(file_names:list, sheet_name:str):
     df_list = []
     for name in file_names:
-        df_list.append(pd.read_excel(name, sheet_name))
+        name = os.getcwd() + '\\' + name
+        df_list.append(pd.read_excel(name, sheet_name, engine='odf'))
     df = pd.concat(df_list, ignore_index=True)
     return df
 
@@ -31,7 +33,9 @@ def line_plot(arr):
     plt.plot(index, arr, 'ro-')  # 依序填入資料
     
 WINDOW_WIDTH = 5
-df =read_data(["Q2Data/202501_cht.ods","Q2Data/202502_cht.ods","Q2Data/202503_cht.ods"], "出站資料")
+paths = ["1. Homework\\Q2Data\\202501_cht.ods","1. Homework\\Q2Data\\202502_cht.ods","1. Homework\\Q2Data\\202503_cht.ods"]
+print(os.path.exists('.\\Q2Data'))
+df =read_data(paths, "出站資料")
 df = df.drop("　　　　車站日期", axis=1)
 arr = df["松山機場"].to_numpy()
 
