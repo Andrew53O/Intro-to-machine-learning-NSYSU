@@ -32,8 +32,8 @@ def line_plot(arr):
     index = range(len(arr))
     plt.plot(index, arr, 'ro-')  # 依序填入資料
     
-WINDOW_SIZE = 10
-paths = ["1. Homework\\Q2Data\\202501_cht.ods","1. Homework\\Q2Data\\202502_cht.ods","1. Homework\\Q2Data\\202503_cht.ods"]
+WINDOW_WIDTH = 5
+paths = ["Q2Data\\202501_cht.ods","Q2Data\\202502_cht.ods","Q2Data\\202503_cht.ods"]
 #print(os.path.exists('.\\Q2Data'))
 df =read_data(paths, "出站資料")
 df = df.drop("　　　　車站日期", axis=1)
