@@ -19,4 +19,6 @@ Answer: There are one potential outliner at data point around (80000, 37000)
 
 Scatter plots are used to show the relationship between two variables. From the data, we observed that the ridership count between Taipei Main Station and Ximen Station has a linear relationship, as the stations are located close to each other.
 
-
+## Q2
+There is a significant drop of the number of passengers on the 27th days, so much it even causes another drop for the data processed through moving average.
+In Addition, the numbers of passengers have a consisient pattern, where it drops during national holodays and weekends and rises while it's weekdays.
