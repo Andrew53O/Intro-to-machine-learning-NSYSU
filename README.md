@@ -15,7 +15,7 @@ Answer:
 (2) The histogram has a single main peak around 140,000–150,000, meaning most days fall in that range.
 (3) A few days recorded relatively low ridership (close to 115,000), which could be due to holidays, special events, or possible errors in observations.
 ## Q1c
-Answer: there are one potential outliner at data point (80000, 37000)
+Answer: There are one potential outliner at data point around (80000, 37000)
 
 Scatter plots are used to show the relationship between two variables. From the data, we observed that the ridership count between Taipei Main Station and Ximen Station has a linear relationship, as the stations are located close to each other.
 
