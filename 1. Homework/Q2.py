@@ -32,7 +32,7 @@ def line_plot(arr):
     index = range(len(arr))
     plt.plot(index, arr, 'ro-')  # 依序填入資料
     
-WINDOW_WIDTH = 5
+WINDOW_SIZE = 10
 paths = ["1. Homework\\Q2Data\\202501_cht.ods","1. Homework\\Q2Data\\202502_cht.ods","1. Homework\\Q2Data\\202503_cht.ods"]
 #print(os.path.exists('.\\Q2Data'))
 df =read_data(paths, "出站資料")
@@ -40,12 +40,12 @@ df = df.drop("　　　　車站日期", axis=1)
 arr = df["松山機場"].to_numpy()
 
 print(arr)
-index1 = range((len(arr)-WINDOW_WIDTH+1))
-plt.plot(index1,arr[:len(arr)-WINDOW_WIDTH+1], 'ro-', label = 'Original')
+index1 = range((len(arr)-WINDOW_SIZE+1))
+plt.plot(index1,arr[:len(arr)-WINDOW_SIZE+1], 'r-', label = 'Original')
 
-ma = moving_avg(arr,WINDOW_WIDTH)
+ma = moving_avg(arr,WINDOW_SIZE)
 index2 = range((len(ma)))
-plt.plot(index2,ma, 'go-', label ='Moving Average')
+plt.plot(index2,ma, 'g-', label =f'Moving Average (window size={WINDOW_SIZE})')
 plt.legend()
 plt.title("Number of Exits at Station 松山機場(TPE Intl. Airport)")
 plt.show()
