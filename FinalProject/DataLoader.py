@@ -18,6 +18,7 @@ class DataLoader():
         self.state_crime = None # state to state crime rate
         self.df = None # DataFrame for the final output dataset
         self.countyCrime = None
+        self.county_population = None # aggregated population per county_fips
         if not os.path.isfile("realtor-data-cleaned.csv"):
             getCleaned()
         if preload:
@@ -75,7 +76,22 @@ class DataLoader():
         self.zip_to_county = zip_df[['zip_code',
                                      'county_fips',
                                      'population',
-                                     'county_name']]
+                                     'county_name',
+                                     'state_name']]
+        # Ensure population is numeric and compute county-level total population
+        # Convert population to numeric (coerce errors to NaN -> fill 0)
+        zip_df['population'] = pd.to_numeric(zip_df['population'], errors='coerce').fillna(0).astype(int)
+
+        # Aggregate population by county_fips
+        county_pop = zip_df.groupby('county_fips', as_index=False)['population'].sum()
+        county_pop.rename(columns={'population': 'county_population'}, inplace=True)
+
+        # Store aggregated county populations on the object
+        self.county_population = county_pop
+
+        # Merge county total population into the zip->county lookup
+        self.zip_to_county = self.zip_to_county.merge(county_pop, on='county_fips', how='left')
+        
         # Keep only useful columns
         zip_df = zip_df[[
             "zip_code",
@@ -126,23 +142,99 @@ class DataLoader():
         self.state_crime = state_crime
         return state_crime
 
-    def loadCountyCrime(self, path_in = 'countyCrime.csv'):
-            df = pd.read_excel("CIUS_Table_10_Offenses_Known_to_Law_Enforcement_by_State_by_Metropolitan_and_Nonmetropolitan_Counties_2024.xlsx",
-                               skiprows=[0,1,2,3])
-            df = df[['County', 'Violent\ncrime', 'Property\ncrime']]
-            df.rename(columns={'County': 'county_name', 'Violent\ncrime': 'violentCrime', 'Property\ncrime': 'propertyCrime'}, inplace=True)
-            df = df[(df.county_name!= "NaN")]
-            if self.zip_to_county is None:
-                self.loadZipData()
-            df = df.merge(self.zip_to_county[['county_name', 'county_fips', 'population']], on='county_name', how='left')
-            
-            df['ViolentCrimeRate'] = df['violentCrime'] / df['population'] * 100_000
-            df['PropertyCrimeRate'] = df['propertyCrime'] / df['population'] * 100_000
-            
-            df = df.drop(columns=['violentCrime', 'propertyCrime', 'population', 'county_name'])
+    def loadCountyCrime(self, path_in='CIUS_Table_10_Offenses_Known_to_Law_Enforcement_by_State_by_Metropolitan_and_Nonmetropolitan_Counties_2024.xlsx'):
+        # Read file (support CSV or Excel)
+        if path_in.lower().endswith(('.xls', '.xlsx')):
+            raw = pd.read_excel(path_in, skiprows=[0,1,2,3])
+        else:
+            raw = pd.read_csv(path_in)
 
-            self.countyCrime = df
-            return df    
+        # Find columns heuristically
+        county_col = next((c for c in raw.columns if 'county' in c.lower()), None)
+        violent_col = next((c for c in raw.columns if 'violent' in c.lower()), None)
+        property_col = next((c for c in raw.columns if 'property' in c.lower()), None)
+        if not county_col or not violent_col or not property_col:
+            raise ValueError("Could not find expected county/violent/property columns in county crime file")
+
+        df = raw[[county_col, violent_col, property_col]].rename(
+            columns={county_col: 'county_name', violent_col: 'violentCrime', property_col: 'propertyCrime'}
+        ).copy()
+
+        # Ensure we have aggregated county populations
+        if self.county_population is None or self.zip_to_county is None:
+            self.loadZipData()
+
+        mapping = self.zip_to_county[['county_name','state_name','county_fips','county_population']].drop_duplicates()
+
+        # Attempt to split "County, State" -> name_only + state_name
+        if df['county_name'].astype(str).str.contains(',').any():
+            parts = df['county_name'].astype(str).str.rsplit(',', n=1, expand=True)
+            df['county_name_only'] = parts[0].str.strip()
+            df['state_name'] = parts[1].str.strip()
+        else:
+            df['county_name_only'] = df['county_name'].astype(str).str.strip()
+            df['state_name'] = pd.NA
+
+        # Cleaning function
+        def clean_name(s):
+            if pd.isna(s): return ''
+            s = str(s).lower()
+            s = s.replace('county','')
+            s = ' '.join(s.split())
+            return s.strip()
+
+        df['cn_clean'] = df['county_name_only'].apply(clean_name)
+        mapping['cn_clean'] = mapping['county_name'].apply(clean_name)
+        mapping['state_clean'] = mapping['state_name'].astype(str).str.lower().str.strip()
+        df['state_clean'] = df['state_name'].astype(str).str.lower().str.strip()
+
+        # Merge by cleaned county + state first
+        merged = df.merge(mapping, left_on=['cn_clean','state_clean'], right_on=['cn_clean','state_clean'], how='left')
+
+        # Fallback: merge by county-only for unmatched
+        if merged['county_fips'].isna().any():
+            alt = df.merge(mapping.drop(columns=['state_clean']), left_on='cn_clean', right_on='cn_clean', how='left', suffixes=('','_alt'))
+            merged['county_fips'] = merged['county_fips'].fillna(alt['county_fips'])
+            merged['county_population'] = merged['county_population'].fillna(alt['county_population'])
+
+        merged['county_population'] = pd.to_numeric(merged.get('county_population'), errors='coerce')
+
+        # Compute rates only when county_population > 0
+        merged['county_violent_rate'] = np.where(
+            merged['county_population'] > 0,
+            merged['violentCrime'] / merged['county_population'] * 100_000,
+            np.nan
+        )
+        merged['county_property_rate'] = np.where(
+            merged['county_population'] > 0,
+            merged['propertyCrime'] / merged['county_population'] * 100_000,
+            np.nan
+        )
+
+        # Log unmatched rows so you can inspect and correct them
+        unmatched = merged[merged['county_fips'].isna()].copy()
+        if not unmatched.empty:
+            # Select helpful debug columns only if they exist; otherwise keep available columns
+            keep_cols = ['county_name', 'state_name', 'violentCrime', 'propertyCrime', 'cn_clean', 'state_clean']
+            existing = [c for c in keep_cols if c in unmatched.columns]
+            if existing:
+                self.unmatched_county_crime = unmatched[existing].copy()
+            else:
+                # Fallback: keep the whole unmatched frame so user can inspect available data
+                self.unmatched_county_crime = unmatched.copy()
+            # optionally save (best-effort)
+            try:
+                self.unmatched_county_crime.to_csv('unmatched_county_crime.csv', index=False)
+                print(f"loadCountyCrime: {len(self.unmatched_county_crime)} unmatched rows saved to 'unmatched_county_crime.csv'")
+            except Exception:
+                print(f"loadCountyCrime: {len(self.unmatched_county_crime)} unmatched rows (could not write CSV)")
+        else:
+            self.unmatched_county_crime = pd.DataFrame()
+            print("loadCountyCrime: all rows matched")
+
+        out = merged[['county_fips','county_violent_rate','county_property_rate']].dropna(subset=['county_fips']).drop_duplicates(subset=['county_fips']).copy()
+        self.countyCrime = out
+        return out 
     
     def dataOverview(self, usability_threshold: float = 5.0) -> pd.DataFrame:
         """
