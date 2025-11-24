@@ -1,56 +1,64 @@
 import pandas as pd
 import os
-
+import numpy as np
 class DataLoader():
 
     # list of attrubites
 
     # constructor
-    def __init__(self):
+    def __init__(self, preload=True):
         '''
             Return: A data loader object with completed data  
         '''
         self.raw_realtor = None
-        self.zip_df = None
         self.cleaned_realtor = None
-        self.zip_to_county = None
-        self.county_political = None
-        self.state_crime = None
-        self.df = None
-        
+        self.zip_df = None # col: [zip_code, county_fips, latitude, longtitude, population, density] -> pd.DataFrame
+        self.zip_to_county = None # zip code to county_fip 
+        self.county_political = None # county_fip to political leaning
+        self.state_crime = None # state to state crime rate
+        self.df = None # DataFrame for the final output dataset
+        self.countyCrime = None
         if not os.path.isfile("realtor-data-cleaned.csv"):
             getCleaned()
-        self.prepareDF()
+        if preload:
+            self.prepareDF()
 
+    
     def prepareDF(self):
-        # Merge ZIP → county
         self.df = pd.read_csv("realtor-data-cleaned.csv", dtype={"zip_code": str})
-        self.zip_df = self.load_zip_data()
+        # Merge ZIP → county
+        self.zip_df = self.loadZipData()
         self.df = self.df.merge(self.zip_df, on="zip_code", how="left")
 
         # Merge county → political leaning
-        self.county_political = self.load_county_political()
+        self.county_political = self.loadCountyPolitical()
         self.df = self.df.merge(self.county_political, on="county_fips", how="left")
 
-        self.state_crime = self.load_crime_data()
+        # Merge state -> state crime rate (violent crime rate and porperty crime rate)
+        self.state_crime = self.loadStateCrimeData()
         self.df = self.df.merge(self.state_crime, left_on=["state"], right_on=["state"], how="left")
+        
+        self.countyCrime = self.loadCountyCrime()
+        self.df = self.df.merge(self.countyCrime, on="county_fips", how="left")
 
     def getDF(self):
         return self.df
     def getCleanedRealtor(self):
         if not self.cleaned_realtor.empty: return self.cleaned_realtor
     def getZipDf(self):
-        if not zip_df.empty: return zip_df
+        
+        if not self.zip_df.empty: return self.zip_df
     def getCountyPolitical(self):
-        if not self.county_political.empty: return county_political
+        if not self.county_political.empty: return self.county_political
     def getStateCrime(self):
-        if not self.state_crime.empty: return state_crime
+        if not self.state_crime.empty: return self.state_crime
+    
     def saveDF(self):
         if self.df.empty:
             self.prepareDF()
         self.df.to_csv('data.csv', mode='w')
 
-    def load_zip_data(self, path_in = 'uszips.csv'):
+    def loadZipData(self, path_in = 'uszips.csv'):
         # Load Simplemaps ZIP dataset
         zip_df = pd.read_csv(path_in, dtype={"zip": str})
         
@@ -60,7 +68,14 @@ class DataLoader():
             "lat": "latitude",
             "lng": "longitude"
         }, inplace=True)
-        
+
+        zip_df['county_fips'] = zip_df['county_fips'].astype(str)
+
+        # save supporting data for later use
+        self.zip_to_county = zip_df[['zip_code',
+                                     'county_fips',
+                                     'population',
+                                     'county_name']]
         # Keep only useful columns
         zip_df = zip_df[[
             "zip_code",
@@ -70,10 +85,10 @@ class DataLoader():
             "population",
             "density"
         ]]
-        zip_df['county_fips'] = zip_df['county_fips'].astype(str)
+        self.zip_df = zip_df
         return zip_df    
     
-    def load_county_political(self, path_in = "2020_US_County_Level_Presidential_Results.csv"):
+    def loadCountyPolitical(self, path_in = "2020_US_County_Level_Presidential_Results.csv"):
         df = None
         if not os.path.isfile(path_in):
             url = "https://raw.githubusercontent.com/tonmcg/County_Level_Election_Results_12-16/master/2020_US_County_Level_Presidential_Results.csv"
@@ -86,10 +101,10 @@ class DataLoader():
             lambda row: "Democrat" if row["votes_dem"] > row["votes_gop"] else "Republican",
             axis=1
         )
-        
+        self.county_political = df
         return df[["county_fips", "leaning"]]
-    
-    def load_crime_data(self,path_in = 'stateCrime.csv'):
+
+    def loadStateCrimeData(self,path_in = 'stateCrime.csv'):
         if not os.path.isfile(path_in):
             url = "https://corgis-edu.github.io/corgis/datasets/csv/state_crime/state_crime.csv"
             state_crime = pd.read_csv(url)
@@ -104,13 +119,32 @@ class DataLoader():
         state_crime = state_crime[(state_crime.Year == 2019)]
         state_crime = state_crime.drop(columns='Year')
         state_crime.rename(columns={"State": 'state',
-                                    "Data.Rates.Violent.All": "violent_rate", 
-                                    "Data.Rates.Property.All": "property_rate"}, 
+                                    "Data.Rates.Violent.All": "state_violent_rate", 
+                                    "Data.Rates.Property.All": "state_property_rate"}, 
                                     inplace=True)
         #print(state_crime.head())
+        self.state_crime = state_crime
         return state_crime
+
+    def loadCountyCrime(self, path_in = 'countyCrime.csv'):
+            df = pd.read_excel("CIUS_Table_10_Offenses_Known_to_Law_Enforcement_by_State_by_Metropolitan_and_Nonmetropolitan_Counties_2024.xlsx",
+                               skiprows=[0,1,2,3])
+            df = df[['County', 'Violent\ncrime', 'Property\ncrime']]
+            df.rename(columns={'County': 'county_name', 'Violent\ncrime': 'violentCrime', 'Property\ncrime': 'propertyCrime'}, inplace=True)
+            df = df[(df.county_name!= "NaN")]
+            if self.zip_to_county is None:
+                self.loadZipData()
+            df = df.merge(self.zip_to_county[['county_name', 'county_fips', 'population']], on='county_name', how='left')
+            
+            df['ViolentCrimeRate'] = df['violentCrime'] / df['population'] * 100_000
+            df['PropertyCrimeRate'] = df['propertyCrime'] / df['population'] * 100_000
+            
+            df = df.drop(columns=['violentCrime', 'propertyCrime', 'population', 'county_name'])
+
+            self.countyCrime = df
+            return df    
     
-    def data_overview(self, usability_threshold: float = 5.0) -> pd.DataFrame:
+    def dataOverview(self, usability_threshold: float = 5.0) -> pd.DataFrame:
         """
         Analyzes missing data (NaN) rate for each column in a pandas DataFrame,
         provides a summary, and defines 'usable' data based on a threshold.
@@ -182,6 +216,11 @@ class DataLoader():
                 
         return missing_summary
 
+    
+
+
+
+        
 if __name__ == '__main__':
     loader = DataLoader()
     print(loader.getDF().head())
