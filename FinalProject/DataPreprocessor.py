@@ -21,7 +21,7 @@ BASE_DATE = pd.Timestamp("2024-12-06")
 
 
 class HousingPreprocessor:
-    def __init__(self, smoothing: float = 5.0, target_col: str = "price"):
+    def __init__(self, smoothing: float = 20.0, target_col: str = "price"):
         self.smoothing = smoothing
         self.target_col = target_col
         self.global_mean_: Optional[float] = None
@@ -131,8 +131,8 @@ class HousingPreprocessor:
         self._compute_num_imputes(df, num_cols)
         # crime medians
         self._compute_crime_medians(df)
-        # target encoding fit (brokered_by only; street is dropped)
-        self._target_encode_fit(df.fillna({"brokered_by": "Unknown"}), ["brokered_by"])
+        # target encoding fit (brokered_by, zip_code; street is dropped)
+        self._target_encode_fit(df.fillna({"brokered_by": "Unknown", "zip_code": "Unknown"}), ["brokered_by", "zip_code"])
         # onehot fit (leaning fill Unknown for stable categories)
         df_onehot = df.copy()
         if "leaning" in df_onehot.columns:
@@ -181,6 +181,11 @@ class HousingPreprocessor:
             df["brokered_by_missing_flag"] = df["brokered_by"].isna()
             df["brokered_by"] = df["brokered_by"].fillna("Unknown")
             df["brokered_by_te"] = self._apply_target_encode(df, "brokered_by")
+
+        # zip_code target encoding
+        if "zip_code" in df.columns:
+            df["zip_code_te"] = self._apply_target_encode(df, "zip_code")
+
         # drop raw high-card fields and geo keys
         df = df.drop(columns=[c for c in ["brokered_by", "street", "city", "zip_code", "county_fips"] if c in df.columns], errors="ignore")
 
@@ -197,6 +202,11 @@ class HousingPreprocessor:
             df["prev_sold_month"] = prev_dt.dt.month.fillna(0).astype(int)
             df = df.drop(columns=["prev_sold_date"], errors="ignore")
         df = df.drop(columns=["prev_sold_date_raw"], errors="ignore")
+
+        # ready_to_build: no previous sale; set days_since_prev_sale to 0 but keep missing flag
+        if "status" in df.columns and "days_since_prev_sale" in df.columns:
+            mask_rtb = df["status"] == "ready_to_build"
+            df.loc[mask_rtb, "days_since_prev_sale"] = 0
 
         # bed/bath ratio
         if "bed" in df.columns and "bath" in df.columns:
