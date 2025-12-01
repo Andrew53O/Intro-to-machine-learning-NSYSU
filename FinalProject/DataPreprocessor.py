@@ -30,6 +30,7 @@ class HousingPreprocessor:
         self.state_crime_median_: Dict[str, float] = {}
         self.global_crime_median_: Dict[str, float] = {}
         self.onehot_categories_: Dict[str, List[str]] = {}
+        self.days_median_: Optional[float] = None
 
     # ---------------------- fit utilities ---------------------- #
     def _coerce_numeric(self, df: pd.DataFrame, cols: List[str]) -> None:
@@ -131,6 +132,12 @@ class HousingPreprocessor:
         self._compute_num_imputes(df, num_cols)
         # crime medians
         self._compute_crime_medians(df)
+        # prev_sold_date median days (after cleaning)
+        if "prev_sold_date" in df.columns:
+            prev_dt = pd.to_datetime(df["prev_sold_date"], errors="coerce")
+            prev_dt = prev_dt.where(prev_dt <= BASE_DATE)
+            days_since = (BASE_DATE - prev_dt).dt.days
+            self.days_median_ = days_since.median()
         # target encoding fit (brokered_by, zip_code; street is dropped)
         self._target_encode_fit(df.fillna({"brokered_by": "Unknown", "zip_code": "Unknown"}), ["brokered_by", "zip_code"])
         # onehot fit (leaning fill Unknown for stable categories)
@@ -196,8 +203,9 @@ class HousingPreprocessor:
             prev_dt = prev_dt.where(prev_dt <= BASE_DATE)
             df["prev_sold_date_missing_flag"] = prev_dt.isna()
             days_since = (BASE_DATE - prev_dt).dt.days
-            # fill missing days_since with median
-            days_since_filled = days_since.fillna(days_since.median())
+            # fill missing days_since with train median (stored in fit)
+            fill_val = self.days_median_ if self.days_median_ is not None else days_since.median()
+            days_since_filled = days_since.fillna(fill_val)
             df["days_since_prev_sale"] = days_since_filled
             df["prev_sold_month"] = prev_dt.dt.month.fillna(0).astype(int)
             df = df.drop(columns=["prev_sold_date"], errors="ignore")
