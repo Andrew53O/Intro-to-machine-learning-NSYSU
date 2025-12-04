@@ -1,5 +1,9 @@
 *.csv
 *.xlsx
-/FinalProject/test.py
-/FinalProject/DataLoaderTestVer.py
-/FinalProject/test_zip_pop.py
+/2. FinalProject/test.py
+/2. FinalProject/DataLoaderTestVer.py
+/2. FinalProject/test_zip_pop.py
+
+.vscode
+tempCodeRunnerFile.ipynb
+/2. FinalProject/__pycache__
