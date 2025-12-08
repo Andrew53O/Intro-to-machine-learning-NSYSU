@@ -5,6 +5,7 @@ import joblib
 import json
 import plotly.express as px
 import random
+import time
 from geopy.geocoders import Nominatim
 from geopy.exc import GeocoderTimedOut
 
@@ -87,19 +88,35 @@ def find_comparables(df, target_price, state, bed, bath):
     if state_matches.empty: return []
 
     mask_price = (state_matches['price'] >= target_price * 0.7) & (state_matches['price'] <= target_price * 1.3)
-    candidates = state_matches[mask_price]
+    candidates = state_matches[mask_price].copy()
     
-    if len(candidates) > 10:
-        candidates['price_diff'] = abs(candidates['price'] - target_price)
-        final_list = candidates.sort_values('price_diff').head(7)
-    else:
-        final_list = candidates.head(7)
+    # ISSUE 2: Priority find bed and bath that are the same amount first
+    # We calculate differences and sort by them.
+    # 1. Bed Difference (Ascending)
+    # 2. Bath Difference (Ascending)
+    # 3. Price Difference (Ascending)
+    
+    candidates['price_diff'] = abs(candidates['price'] - target_price)
+    
+    # Handle NaNs in bed/bath for calculation safety
+    candidates['bed_diff'] = abs(candidates['bed'].fillna(0) - bed)
+    candidates['bath_diff'] = abs(candidates['bath'].fillna(0) - bath)
+    
+    final_list = candidates.sort_values(
+        by=['bed_diff', 'bath_diff', 'price_diff'], 
+        ascending=[True, True, True]
+    ).head(7)
         
     return final_list.to_dict('records')
 
 # --- "GOD METHOD" (Reverse Geocoding) ---
 @st.cache_data(show_spinner=False)
-def get_real_street_name(lat, lon, original_street):
+def get_real_street_name(lat, lon, original_street, status, city_fallback):
+    # ISSUE 3 - Scenario 3: New Developments
+    # If the house is "Ready to Build," the street might not exist.
+    if status == 'ready_to_build':
+        return "New Development Site"
+
     # 1. Check if the original street looks bad (is it just a number?)
     try:
         float(original_street) # If this succeeds, it's a number (BAD)
@@ -111,24 +128,40 @@ def get_real_street_name(lat, lon, original_street):
     if not is_bad_name:
         return original_street
 
-    # 2. If it's bad, find the nearest address using API
+    # ISSUE 3 - Scenario 2: Rate Limiting
+    # Free API allows 1 request per second. We throttle here to avoid blocking.
+    time.sleep(1.1)
+
     try:
-        geolocator = Nominatim(user_agent="housing_analytics_pro_v3")
+        geolocator = Nominatim(user_agent="housing_analytics_pro_v4_failsafe")
         location = geolocator.reverse((lat, lon), language='en', timeout=3)
         
         if location and 'address' in location.raw:
             addr = location.raw['address']
-            # Priority Search: Look for Road -> then Neighborhood -> then Suburb
-            for key in ['road', 'pedestrian', 'hamlet', 'village', 'neighbourhood', 'suburb', 'city']:
+            
+            # ISSUE 3 - Scenario 1: Missing Data
+            # Sometimes API returns just City/Neighborhood. We try to find road first.
+            for key in ['road', 'pedestrian', 'hamlet', 'village']:
                 if key in addr:
                     return addr[key]
             
-            return "Address Available Upon Request"
+            # Failsafe: If no road found, return "Street in [City]" instead of generic text.
+            if city_fallback:
+                return f"Street in {city_fallback}"
+            elif 'city' in addr:
+                return f"Street in {addr['city']}"
+            elif 'county' in addr:
+                return f"Street in {addr['county']}"
             
-    except:
-        return "Address Available Upon Request" 
+    except (GeocoderTimedOut, Exception):
+        # Scenario 2 Failsafe: If API crashes/timeouts, return concrete fallback
+        pass
 
-    return "Address Available Upon Request"
+    # Final Failsafe
+    if city_fallback:
+        return f"Street in {city_fallback}"
+    
+    return f"Location: {lat:.4f}, {lon:.4f}"
 
 # --- 4. SIDEBAR INPUTS ---
 st.sidebar.title("🏡 Property Details")
@@ -201,14 +234,16 @@ with col_list:
         st.warning("No comparable listings found.")
     else:
         for item in listings:
-            # 1. GOD METHOD (Fix Unknown Names)
+            # 1. GOD METHOD (Fix Unknown Names & Failsafes)
             raw_street = item.get('street', '9999')
             lat = item.get('latitude')
             lon = item.get('longitude')
-            street = get_real_street_name(lat, lon, raw_street)
+            status_raw = item.get('status', 'for_sale')
+            city = item.get('city', '')
+            
+            street = get_real_street_name(lat, lon, raw_street, status_raw, city)
 
             # 2. Get Location Details
-            city = item.get('city', '')
             state_code = US_STATES.get(item.get('state'), item.get('state')) 
             raw_zip = item.get('zip_code')
             if pd.notna(raw_zip):
@@ -221,8 +256,7 @@ with col_list:
 
             location_str = f"{city}, {state_code} {zip_code}".strip().strip(",")
 
-            # 3. SAFE DATA CONVERSION (Fixes the Crash!)
-            # We use pd.notna() to check if the value exists. If it's NaN, we use 0.
+            # 3. SAFE DATA CONVERSION
             raw_bed = item.get('bed', 0)
             list_bed = int(raw_bed) if pd.notna(raw_bed) else 0
 
@@ -250,6 +284,15 @@ with col_list:
                 diff_str = "Same Price"
                 diff_color = "white"
 
+            # ISSUE 1: Include status
+            status_clean = status_raw.replace("_", " ").title()
+            if status_raw == 'sold':
+                status_html = f"<span style='color: #f87171; border: 1px solid #f87171; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; margin-left: 8px;'>{status_clean}</span>"
+            elif status_raw == 'for_sale':
+                status_html = f"<span style='color: #4ade80; border: 1px solid #4ade80; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; margin-left: 8px;'>{status_clean}</span>"
+            else:
+                status_html = f"<span style='color: #fbbf24; border: 1px solid #fbbf24; padding: 2px 6px; border-radius: 4px; font-size: 0.8em; margin-left: 8px;'>{status_clean}</span>"
+
             bed_html = f"<span class='match-green'>{list_bed} Bed</span>" if list_bed == bed else f"<span class='match-red'>{list_bed} Bed</span>"
             bath_html = f"<span class='match-green'>{list_bath} Bath</span>" if list_bath == bath else f"<span class='match-red'>{list_bath} Bath</span>"
             sqft_html = f"<span class='match-white'>{list_sqft:,} sqft</span>"
@@ -259,7 +302,10 @@ with col_list:
             <div class="card-container">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <div style="width: 65%;">
-                        <div class="street-name">{street}</div>
+                        <div style="display: flex; align-items: center;">
+                            <div class="street-name">{street}</div>
+                            {status_html}
+                        </div>
                         <div class="location-row">{location_str}</div>
                         <div class="detail-row">{bed_html} • {bath_html} • {sqft_html} • {acre_html}</div>
                     </div>
